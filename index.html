@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Test Igra - Klikni krug</title>
+    <style>
+        body {
+            background: #1e2a2e;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+        .game-container {
+            background: #0f1720;
+            border-radius: 20px;
+            padding: 20px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            text-align: center;
+        }
+        canvas {
+            background: #2d3e40;
+            border-radius: 12px;
+            cursor: pointer;
+            display: block;
+            margin: 0 auto;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+        .info {
+            margin-top: 15px;
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+        }
+        .score {
+            background: #f39c12;
+            display: inline-block;
+            padding: 8px 20px;
+            border-radius: 40px;
+            color: #1e2a2e;
+        }
+        .timer {
+            background: #e74c3c;
+            display: inline-block;
+            padding: 8px 20px;
+            border-radius: 40px;
+            margin-left: 15px;
+        }
+        button {
+            background: #2ecc71;
+            border: none;
+            font-size: 20px;
+            padding: 10px 30px;
+            border-radius: 50px;
+            margin-top: 15px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #27ae60;
+        }
+        .status {
+            margin-top: 10px;
+            font-size: 18px;
+            color: #ecf0f1;
+        }
+    </style>
+</head>
+<body>
+<div class="game-container">
+    <canvas id="gameCanvas" width="500" height="400"></canvas>
+    <div class="info">
+        <span class="score">Poeni: 0</span>
+        <span class="timer">⏱️ 10.0s</span>
+    </div>
+    <div class="status" id="statusMsg">Klikni na crveni krug!</div>
+    <button id="restartBtn">Igraj ponovo</button>
+</div>
+
+<script>
+    // ---------- TELEGRAM INTEGRACIJA ----------
+    // Ovo šalje poruku Telegramu da je igra otvorena (opciono)
+    let tg = window.Telegram?.WebApp;
+    if(tg) {
+        tg.ready();  // obavesti Telegram da je aplikacija spremna
+        tg.expand(); // proširi preko celog ekrana
+    }
+
+    // ---------- DOM elementi ----------
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreSpan = document.querySelector('.score');
+    const timerSpan = document.querySelector('.timer');
+    const statusDiv = document.getElementById('statusMsg');
+    const restartBtn = document.getElementById('restartBtn');
+
+    // ---------- Promenljive igre ----------
+    let score = 0;
+    let timeLeft = 10.0;   // sekundi
+    let gameActive = true;
+    let timerInterval = null;
+
+    // Pozicija kruga (centar)
+    let circleX = 250, circleY = 200;
+    const radius = 30;
+
+    // ---------- Funkcije ----------
+    function updateUI() {
+        scoreSpan.innerText = `Poeni: ${score}`;
+        timerSpan.innerText = `⏱️ ${timeLeft.toFixed(1)}s`;
+    }
+
+    // Nacrtaj sve
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // Nacrtaj pozadinu (šara)
+        ctx.fillStyle = '#2d3e40';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        // Nacrtaj krug samo ako je igra aktivna
+        if(gameActive) {
+            ctx.beginPath();
+            ctx.arc(circleX, circleY, radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#e74c3c';
+            ctx.fill();
+            ctx.shadowBlur = 8;
+            ctx.shadowColor = 'black';
+            ctx.fillStyle = '#c0392b';
+            ctx.beginPath();
+            ctx.arc(circleX, circleY, radius-5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+        } else {
+            // Kraj igre – nacrtaj poruku na canvasu
+            ctx.font = "bold 24px Arial";
+            ctx.fillStyle = "white";
+            ctx.shadowBlur = 0;
+            ctx.fillText("GAME OVER", canvas.width/2-80, canvas.height/2);
+        }
+    }
+
+    // Nasumična pozicija kruga (bez izlaska van ivica)
+    function randomCirclePosition() {
+        const maxX = canvas.width - radius - 10;
+        const minX = radius + 10;
+        const maxY = canvas.height - radius - 10;
+        const minY = radius + 10;
+        return {
+            x: Math.random() * (maxX - minX) + minX,
+            y: Math.random() * (maxY - minY) + minY
+        };
+    }
+
+    // Premesti krug na novu poziciju
+    function moveCircle() {
+        const newPos = randomCirclePosition();
+        circleX = newPos.x;
+        circleY = newPos.y;
+        draw();
+    }
+
+    // Provera da li je kliknut krug
+    function isClickOnCircle(clickX, clickY) {
+        const dx = clickX - circleX;
+        const dy = clickY - circleY;
+        const dist = Math.sqrt(dx*dx + dy*dy);
+        return dist <= radius;
+    }
+
+    // Rukovanje klikom na canvas
+    function handleCanvasClick(e) {
+        if(!gameActive) return;
+        
+        // Dobijanje koordinata klika u odnosu na canvas
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;   // ako canvas ima CSS缩放
+        const scaleY = canvas.height / rect.height;
+        let mouseX = (e.clientX - rect.left) * scaleX;
+        let mouseY = (e.clientY - rect.top) * scaleY;
+        
+        // Podešavanje za touch ekrane (mobilni)
+        if(e.touches) {
+            mouseX = (e.touches[0].clientX - rect.left) * scaleX;
+            mouseY = (e.touches[0].clientY - rect.top) * scaleY;
+        }
+        
+        if(isClickOnCircle(mouseX, mouseY)) {
+            // Pogodak
+            score++;
+            updateUI();
+            moveCircle();
+            // Mali vizuelni efekat (status)
+            statusDiv.innerText = "Pogodak! +1";
+            setTimeout(() => {
+                if(gameActive) statusDiv.innerText = "Klikni na krug!";
+            }, 300);
+        } else {
+            statusDiv.innerText = "Promašaj! Pokušaj ponovo";
+            setTimeout(() => {
+                if(gameActive) statusDiv.innerText = "Klikni na krug!";
+            }, 500);
+        }
+    }
+
+    // Tajmer odbrojavanje
+    function startTimer() {
+        if(timerInterval) clearInterval(timerInterval);
+        timerInterval = setInterval(() => {
+            if(!gameActive) return;
+            if(timeLeft <= 0.1) {
+                // Kraj igre
+                gameActive = false;
+                clearInterval(timerInterval);
+                timerInterval = null;
+                statusDiv.innerText = `Kraj! Poeni: ${score}`;
+                draw();  // iscrtava GAME OVER
+                // Opcionalno: pošalji rezultat Telegramu (ako želimo)
+                if(tg) {
+                    tg.sendData(JSON.stringify({ score: score }));
+                }
+            } else {
+                timeLeft -= 0.1;
+                if(timeLeft < 0) timeLeft = 0;
+                updateUI();
+                draw(); // osvežava prikaz vremena (mada nije potrebno za krug)
+            }
+        }, 100);
+    }
+
+    // Resetovanje igre
+    function restartGame() {
+        // Zaustavi stari timer
+        if(timerInterval) {
+            clearInterval(timerInterval);
+            timerInterval = null;
+        }
+        // Resetuj varijable
+        score = 0;
+        timeLeft = 10.0;
+        gameActive = true;
+        const newPos = randomCirclePosition();
+        circleX = newPos.x;
+        circleY = newPos.y;
+        updateUI();
+        statusDiv.innerText = "Klikni na krug!";
+        draw();
+        startTimer();
+    }
+
+    // ---------- Povezivanje događaja ----------
+    canvas.addEventListener('click', handleCanvasClick);
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        handleCanvasClick(e);
+    });
+    restartBtn.addEventListener('click', () => {
+        restartGame();
+    });
+
+    // ---------- Pokretanje igre ----------
+    restartGame();
+</script>
+</body>
+</html>
